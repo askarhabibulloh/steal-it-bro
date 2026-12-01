@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Generate MD5, SHA-1, SHA-256, and SHA-512 hashes from text, files, or random IDs — entirely in your browser."
+    />
+    <title>Hash Generator</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <aside id="navDrawer" class="nav-drawer" aria-label="Generator modes">
+      <div class="nav-drawer__header">
+        <div class="metadata-sandwich">
+          <div class="meta-label">Navigation</div>
+          <h2 class="drawer-title">Hash Modes</h2>
+        </div>
+      </div>
+      <nav class="nav-menu" aria-label="Input modes">
+        <button
+          class="nav-link is-active"
+          data-mode-target="text"
+          type="button"
+          aria-current="true"
+        >
+          TEXT INPUT
+        </button>
+        <button class="nav-link" data-mode-target="file" type="button">
+          FILE INPUT
+        </button>
+        <button class="nav-link" data-mode-target="random" type="button">
+          RANDOM ID
+        </button>
+      </nav>
+      <div class="nav-drawer__footer">
+        <button
+          id="themeToggle"
+          class="theme-toggle theme-toggle--drawer"
+          type="button"
+          aria-pressed="false"
+        >
+          Light mode
+        </button>
+      </div>
+    </aside>
+
+    <div class="app-shell">
+      <header class="panel hero-panel">
+        <div class="metadata-sandwich">
+          <div class="meta-label">Client-Side Cryptography</div>
+          <h1 class="hero-title">Hash Generator</h1>
+          <p class="meta-body">
+            Generate MD5, SHA-1, SHA-256, and SHA-512 hashes from text, files,
+            or random IDs. All hashing happens locally in your browser — no data
+            is uploaded.
+          </p>
+        </div>
+        <div class="hero-badge" aria-label="Local processing badge">
+          <span class="hero-badge__dot"></span>
+          100% LOCAL
+        </div>
+      </header>
+
+      <main class="page-grid">
+        <!-- Text Input Mode -->
+        <section
+          id="textPanel"
+          class="panel controls-panel mode-panel"
+          data-mode-panel="text"
+        >
+          <div class="metadata-sandwich">
+            <div class="meta-label">Mode 01 / Text</div>
+            <h2 class="section-title">Text Input</h2>
+            <p class="meta-body">
+              Type or paste any string. Hashes update automatically as you type.
+            </p>
+          </div>
+
+          <label class="field" for="textInput">
+            <span class="field-label">Input String</span>
+            <textarea
+              id="textInput"
+              class="terminal-input terminal-input--area"
+              rows="6"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="Type or paste text here…"
+            ></textarea>
+          </label>
+
+          <div class="field-actions">
+            <button id="textGenerate" class="primary-btn" type="button">
+              Generate Hashes
+            </button>
+            <button id="textClear" class="ghost-btn" type="button">
+              Clear
+            </button>
+            <span id="textCharCount" class="field-hint">0 characters</span>
+          </div>
+
+          <div
+            id="textResults"
+            class="results-container"
+            aria-live="polite"
+          ></div>
+        </section>
+
+        <!-- File Input Mode -->
+        <section
+          id="filePanel"
+          class="panel controls-panel mode-panel"
+          data-mode-panel="file"
+          hidden
+        >
+          <div class="metadata-sandwich">
+            <div class="meta-label">Mode 02 / File</div>
+            <h2 class="section-title">File Input</h2>
+            <p class="meta-body">
+              Drop a file below or choose one from your device. The file is read
+              and hashed entirely in your browser.
+            </p>
+          </div>
+
+          <div
+            id="fileDropZone"
+            class="drop-zone"
+            role="button"
+            tabindex="0"
+            aria-label="Drop a file here or press Enter to choose a file"
+          >
+            <div class="drop-zone__icon" aria-hidden="true">⇪</div>
+            <div class="drop-zone__title">Drop your file here</div>
+            <div class="drop-zone__subtitle">or click to browse</div>
+            <button id="filePickButton" class="primary-btn" type="button">
+              Choose File
+            </button>
+            <input id="fileInput" type="file" hidden />
+          </div>
+
+          <div id="fileMeta" class="file-meta" hidden></div>
+          <div id="fileSizeNotice" class="notice notice--warning" hidden></div>
+          <div id="fileError" class="notice notice--error" hidden></div>
+
+          <div
+            id="fileResults"
+            class="results-container"
+            aria-live="polite"
+          ></div>
+        </section>
+
+        <!-- Random ID Generator Mode -->
+        <section
+          id="randomPanel"
+          class="panel controls-panel mode-panel"
+          data-mode-panel="random"
+          hidden
+        >
+          <div class="metadata-sandwich">
+            <div class="meta-label">Mode 03 / Random</div>
+            <h2 class="section-title">Random ID Generator</h2>
+            <p class="meta-body">
+              Generate a cryptographically random alphanumeric ID and hash it
+              instantly — useful for temporary identifiers.
+            </p>
+          </div>
+
+          <div class="input-grid">
+            <label class="field" for="randomLength">
+              <span class="field-label">ID Length</span>
+              <input
+                id="randomLength"
+                class="terminal-input"
+                type="number"
+                min="1"
+                max="256"
+                step="1"
+                value="16"
+                inputmode="numeric"
+              />
+            </label>
+            <div class="field field--action">
+              <span class="field-label">&nbsp;</span>
+              <button id="randomGenerate" class="primary-btn" type="button">
+                Generate ID
+              </button>
+            </div>
+          </div>
+
+          <label class="field" for="randomValue">
+            <span class="field-label">Generated ID</span>
+            <input
+              id="randomValue"
+              class="terminal-input terminal-input--mono"
+              type="text"
+              readonly
+              spellcheck="false"
+              placeholder="Your random ID will appear here"
+            />
+          </label>
+
+          <div id="randomNotice" class="notice notice--warning" hidden></div>
+          <div
+            id="randomResults"
+            class="results-container"
+            aria-live="polite"
+          ></div>
+        </section>
+      </main>
+
+      <footer class="app-footer">
+        <span>Hash Generator</span>
+        <span aria-hidden="true">·</span>
+        <span>No backend. No uploads. Just hashes.</span>
+      </footer>
+    </div>
+
+    <script src="script.js" defer></script>
+  </body>
+</html>
