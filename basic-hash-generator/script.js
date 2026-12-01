@@ -40,8 +40,29 @@
   const randomNotice = document.getElementById("randomNotice");
   const randomResults = document.getElementById("randomResults");
 
+  const extractDropZone = document.getElementById("extractDropZone");
+  const extractPickButton = document.getElementById("extractPickButton");
+  const extractInput = document.getElementById("extractInput");
+  const extractMeta = document.getElementById("extractMeta");
+  const extractError = document.getElementById("extractError");
+  const extractResults = document.getElementById("extractResults");
+  const extractTools = document.getElementById("extractTools");
+  const extractHashSelect = document.getElementById("extractHashSelect");
+  const extractWordlist = document.getElementById("extractWordlist");
+  const extractMaskLength = document.getElementById("extractMaskLength");
+  const extractMaskChars = document.getElementById("extractMaskChars");
+  const extractMaskPreview = document.getElementById("extractMaskPreview");
+  const extractCmdWordlist = document.getElementById("extractCmdWordlist");
+  const extractCmdBrute = document.getElementById("extractCmdBrute");
+  const extractCmdMask = document.getElementById("extractCmdMask");
+  const extractCmdWarn = document.getElementById("extractCmdWarn");
+  const extractDownload = document.getElementById("extractDownload");
+
   let textDebounceTimer = null;
   let copyResetTimers = new WeakMap();
+  let extractWorker = null;
+  let extractLines = [];
+  let extractFileName = "";
 
   function escapeHtml(value) {
     return String(value)
@@ -253,7 +274,12 @@
   document.addEventListener("click", async function (event) {
     const button = event.target.closest(".copy-btn");
     if (!button) return;
-    const success = await copyText(button.dataset.copyValue || "");
+    let value = button.dataset.copyValue;
+    if (value === undefined && button.dataset.copyTarget) {
+      const target = document.getElementById(button.dataset.copyTarget);
+      value = target ? target.textContent : "";
+    }
+    const success = await copyText(value || "");
     setCopyButtonState(button, success ? "copied" : "failed");
   });
 
@@ -494,11 +520,378 @@
 
   randomGenerate.addEventListener("click", generateAndHashRandomId);
 
+  // ---------- JTR Hash Extractor mode ----------
+
+  const EXTRACT_EXTENSIONS = [
+    ".7z",
+    ".rar",
+    ".zip",
+    ".zipx",
+    ".dmg",
+    ".pdf",
+    ".doc",
+    ".docx",
+    ".xls",
+    ".xlsx",
+    ".ppt",
+    ".pptx",
+  ];
+
+  // RAR3 -p hashes embed the whole encrypted file as hex, so a single line can
+  // be megabytes long. Above this threshold hashcat commands reference a file.
+  const HUGE_HASH = 2000;
+
+  const MASK_TYPES = [
+    ["?l", "a-z"],
+    ["?u", "A-Z"],
+    ["?d", "0-9"],
+    ["?s", "symbols"],
+    ["?a", "all"],
+    ["?h", "hex lower"],
+    ["?H", "hex upper"],
+    ["?b", "binary"],
+    ["=", "literal"],
+  ];
+
+  function hasExtractExtension(name) {
+    const lower = String(name).toLowerCase();
+    return EXTRACT_EXTENSIONS.some((ext) => lower.endsWith(ext));
+  }
+
+  // JtR extractor output is "name:hash:type::gecos". hashcat wants only the
+  // hash body, starting at the first '$' and ending before the ":type::gecos"
+  // trailer. RAR3 bodies never contain ':', so the first ':' after the '$'
+  // marks the trailer; other formats are trimmed at the first ':' too.
+  function toHashcatHash(line) {
+    const s = String(line == null ? "" : line).trim();
+    const start = s.indexOf("$");
+    if (start < 0) return s;
+    let body = s.slice(start);
+    const colon = body.indexOf(":");
+    if (colon >= 0) body = body.slice(0, colon);
+    return body;
+  }
+
+  // Map a hash line to its hashcat mode number. Returns null when unknown.
+  function hashcatMode(line) {
+    const h = toHashcatHash(line);
+    if (h.startsWith("$7z$")) return 11600;
+    if (h.startsWith("$zip2$")) return 17200;
+    if (h.startsWith("$pkzip$") || h.startsWith("$pkzip2$")) return 13600;
+    if (h.startsWith("$rar5$")) return 13000;
+    if (/^\$RAR3\$/i.test(h)) {
+      const m = /^\$RAR3\$\*(\d+)\*/i.exec(h);
+      return m && m[1] === "0" ? 12500 : 23800;
+    }
+    if (h.startsWith("$dmg$")) return 19800;
+    if (h.startsWith("$pdf$")) return 10500;
+    if (h.startsWith("$office$")) {
+      const m = /^\$office\$\*(\d+)\*/i.exec(h);
+      const ver = m ? m[1] : "";
+      if (ver === "2007") return 9400;
+      if (ver === "2010") return 9500;
+      if (ver === "2013") return 9600;
+      return 25300;
+    }
+    if (h.startsWith("$oldoffice$")) {
+      const m = /^\$oldoffice\$\*(\d+)\*/i.exec(h);
+      const ver = m ? m[1] : "";
+      if (ver === "1") return 9700;
+      if (ver === "2") return 9720;
+      return 9800;
+    }
+    return null;
+  }
+
+  function shellQuote(value) {
+    return "'" + String(value).replace(/'/g, "'\\''") + "'";
+  }
+
+  function activeExtractHash() {
+    return extractLines[Number(extractHashSelect.value) || 0] || "";
+  }
+
+  function buildMask() {
+    return Array.from(extractMaskChars.children)
+      .map((row) => {
+        const select = row.querySelector("select");
+        if (select.value === "=") {
+          const literal = row.querySelector("input.literal").value;
+          return literal ? literal.replace(/\?/g, "??") : "??";
+        }
+        return select.value;
+      })
+      .join("");
+  }
+
+  function renderExtractCommands() {
+    const raw = activeExtractHash();
+    if (!raw) return;
+    const hash = toHashcatHash(raw);
+    const mode = hashcatMode(hash);
+    const modeArg = mode === null ? "" : " -m " + mode;
+    const wordlist = (extractWordlist.value.trim() || "wordlist.txt").replace(
+      /[\r\n]+/g,
+      " ",
+    );
+    const mask = buildMask();
+    const n = Math.max(1, Math.min(32, Number(extractMaskLength.value) || 1));
+
+    const huge = hash.length > HUGE_HASH;
+    const target = huge ? "hashes.txt" : shellQuote(hash);
+
+    // Masks are quoted: some shells treat '?' as a globbing character.
+    extractCmdWordlist.textContent =
+      "hashcat" + modeArg + " -a 0 " + target + " " + wordlist;
+    extractCmdBrute.textContent =
+      "hashcat" +
+      modeArg +
+      " -a 3 -i --increment-max " +
+      n +
+      " " +
+      target +
+      " " +
+      shellQuote("?a".repeat(n));
+    extractCmdMask.textContent =
+      "hashcat" + modeArg + " -a 3 " + target + " " + shellQuote(mask);
+
+    extractMaskPreview.textContent = mask;
+
+    extractCmdWarn.hidden = !huge;
+    if (huge) {
+      extractCmdWarn.textContent =
+        "This hash is " +
+        formatBytes(hash.length) +
+        " long (RAR3 -p embeds the whole encrypted file). Save it to hashes.txt and run the commands above — hashcat reads the hash from the file.";
+    }
+  }
+
+  function renderMaskBuilder() {
+    const n = Math.max(1, Math.min(32, Number(extractMaskLength.value) || 1));
+    extractMaskLength.value = String(n);
+    extractMaskChars.innerHTML = "";
+    for (let i = 0; i < n; i += 1) {
+      const row = document.createElement("div");
+      row.className = "mask-char";
+
+      const label = document.createElement("label");
+      label.textContent = "#" + (i + 1);
+
+      const select = document.createElement("select");
+      MASK_TYPES.forEach(([value, text]) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = value + "  " + text;
+        select.appendChild(option);
+      });
+      select.value = i === 0 ? "?u" : i < 5 ? "?l" : i < 9 ? "?d" : "?a";
+
+      const literal = document.createElement("input");
+      literal.type = "text";
+      literal.className = "literal";
+      literal.value = "a";
+      literal.maxLength = 8;
+      literal.hidden = true;
+      literal.setAttribute("aria-label", "Literal character #" + (i + 1));
+
+      select.addEventListener("change", () => {
+        literal.hidden = select.value !== "=";
+        renderExtractCommands();
+      });
+      literal.addEventListener("input", renderExtractCommands);
+
+      label.appendChild(select);
+      row.appendChild(label);
+      row.appendChild(literal);
+      extractMaskChars.appendChild(row);
+    }
+    extractMaskPreview.textContent = buildMask();
+    renderExtractCommands();
+  }
+
+  function renderExtractResults(lines, tool, bytes) {
+    extractResults.innerHTML = lines
+      .map((line, index) => {
+        const hash = toHashcatHash(line);
+        const mode = hashcatMode(hash);
+        const label =
+          "HASH " + (index + 1) + (mode === null ? "" : " · -m " + mode);
+        return `
+      <article class="result-card">
+        <div class="result-card__header">
+          <span class="result-card__label">${escapeHtml(label)}</span>
+          <span class="result-card__source" title="${escapeHtml(tool)}">${escapeHtml(tool)}</span>
+        </div>
+        <div class="result-card__body">
+          <code class="result-card__value">${escapeHtml(line)}</code>
+          <button
+            class="copy-btn"
+            type="button"
+            data-copy-value="${escapeHtml(line)}"
+          >Copy</button>
+        </div>
+      </article>`;
+      })
+      .join("");
+
+    extractMeta.hidden = false;
+    extractMeta.innerHTML = `<span>Extractor: <strong>${escapeHtml(tool)}</strong></span><span>Hashes: <strong>${lines.length}</strong></span><span>Input: <strong>${escapeHtml(formatBytes(bytes))}</strong></span>`;
+
+    extractHashSelect.innerHTML = lines
+      .map((line, index) => {
+        const preview = line.length > 48 ? line.slice(0, 48) + "…" : line;
+        return `<option value="${index}">Hash ${index + 1} — ${escapeHtml(preview)}</option>`;
+      })
+      .join("");
+    extractHashSelect.value = "0";
+
+    extractTools.hidden = false;
+    renderMaskBuilder();
+  }
+
+  function showExtractError(message) {
+    extractError.textContent = message;
+    extractError.hidden = false;
+  }
+
+  function resetExtract() {
+    if (extractWorker) {
+      extractWorker.terminate();
+      extractWorker = null;
+    }
+    extractLines = [];
+    extractError.hidden = true;
+    extractTools.hidden = true;
+    extractMeta.hidden = true;
+    extractMeta.innerHTML = "";
+    extractHashSelect.innerHTML = "";
+    extractMaskChars.innerHTML = "";
+    extractInput.value = "";
+  }
+
+  function processExtractFile(file) {
+    resetExtract();
+
+    if (!file) {
+      showExtractError("No file selected.");
+      return;
+    }
+    if (!hasExtractExtension(file.name)) {
+      showExtractError(
+        "Unsupported file type. Use .7z, .rar, .zip, .dmg, .pdf, or an Office document.",
+      );
+      return;
+    }
+
+    extractFileName = file.name;
+    extractMeta.hidden = false;
+    extractMeta.innerHTML = `<span>File: <strong>${escapeHtml(file.name)}</strong></span><span>Size: <strong>${escapeHtml(formatBytes(file.size))}</strong></span>`;
+    renderEmptyState(extractResults, "Extracting hash…");
+
+    const worker = new Worker("jtr-worker.js");
+    extractWorker = worker;
+
+    worker.onmessage = (event) => {
+      const message = event.data || {};
+      worker.terminate();
+      if (extractWorker === worker) extractWorker = null;
+
+      if (message.type === "error") {
+        showExtractError(message.message || "Failed to extract a hash.");
+        renderEmptyState(extractResults, "No hash extracted.");
+        if (message.detail) console.warn("[jtr] detail:", message.detail);
+        return;
+      }
+
+      extractLines = message.lines.slice();
+      renderExtractResults(
+        extractLines,
+        message.tool,
+        message.bytes || file.size,
+      );
+    };
+
+    worker.onerror = (event) => {
+      worker.terminate();
+      if (extractWorker === worker) extractWorker = null;
+      showExtractError(
+        "The extractor worker failed to load: " +
+          (event.message || "unknown error") +
+          ". Make sure the site is served over HTTP(S).",
+      );
+      renderEmptyState(extractResults, "No hash extracted.");
+    };
+
+    worker.postMessage({ file });
+  }
+
+  extractPickButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    extractInput.click();
+  });
+
+  extractDropZone.addEventListener("click", () => extractInput.click());
+
+  extractDropZone.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      extractInput.click();
+    }
+  });
+
+  extractInput.addEventListener("change", () => {
+    processExtractFile(extractInput.files && extractInput.files[0]);
+  });
+
+  ["dragenter", "dragover"].forEach((eventName) => {
+    extractDropZone.addEventListener(eventName, (event) => {
+      event.preventDefault();
+      extractDropZone.classList.add("is-dragover");
+    });
+  });
+
+  ["dragleave", "drop"].forEach((eventName) => {
+    extractDropZone.addEventListener(eventName, (event) => {
+      event.preventDefault();
+      extractDropZone.classList.remove("is-dragover");
+    });
+  });
+
+  extractDropZone.addEventListener("drop", (event) => {
+    const files = event.dataTransfer && event.dataTransfer.files;
+    if (!files || !files.length) {
+      showExtractError("No file was dropped.");
+      return;
+    }
+    processExtractFile(files[0]);
+  });
+
+  extractWordlist.addEventListener("input", renderExtractCommands);
+  extractHashSelect.addEventListener("change", renderExtractCommands);
+  extractMaskLength.addEventListener("input", renderMaskBuilder);
+
+  extractDownload.addEventListener("click", () => {
+    if (!extractLines.length) return;
+    const blob = new Blob([extractLines.join("\n") + "\n"], {
+      type: "text/plain;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = (extractFileName || "hashes") + ".txt";
+    anchor.click();
+    URL.revokeObjectURL(url);
+  });
+
   // ---------- Init ----------
 
   initTheme();
   initMode();
   renderEmptyState(textResults, "Enter text to see hashes.");
   renderEmptyState(fileResults, "Choose a file to see its hashes.");
+  renderEmptyState(
+    extractResults,
+    "Choose an archive or document to extract its hash.",
+  );
   generateAndHashRandomId();
 })();
