@@ -1,0 +1,17 @@
+Third-party component: John the Ripper WebAssembly build
+
+The JTR Hash Extractor bundles a WebAssembly build of John the Ripper,
+distributed under the GNU General Public License, version 2. The complete
+license text is in LICENSE.
+
+Corresponding source and build instructions for the upstream WebAssembly
+project are available at the following pinned revision:
+
+- Source repository: https://github.com/ezyZip/password-recovery/tree/690c5e5b184c8b19698e74c1fbe7e09cda7405d7
+- Source archive: https://github.com/ezyZip/password-recovery/archive/690c5e5b184c8b19698e74c1fbe7e09cda7405d7.zip
+- WASM build script: https://github.com/ezyZip/password-recovery/blob/690c5e5b184c8b19698e74c1fbe7e09cda7405d7/build-jtr-wasm.sh
+- Upstream John the Ripper: https://github.com/openwall/john
+
+This project distributes the upstream-generated assets in assets/jtr.js,
+assets/jtr.wasm, and assets/jtr.data. The upstream source repository includes
+the vendored John the Ripper source and its applicable license notices.

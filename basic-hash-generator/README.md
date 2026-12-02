@@ -43,3 +43,15 @@ For each extracted hash line the tool shows the hashcat mode and generates ready
 ## Credits
 
 Hash extraction is powered by [John the Ripper](https://www.openwall.com/john/) (GPLv2), built to WebAssembly.
+
+## JTR WASM License
+
+The bundled `assets/jtr.js`, `assets/jtr.wasm`, and `assets/jtr.data` are from
+the [ezyZip/password-recovery](https://github.com/ezyZip/password-recovery/tree/690c5e5b184c8b19698e74c1fbe7e09cda7405d7)
+WebAssembly project at commit `690c5e5b184c8b19698e74c1fbe7e09cda7405d7`.
+The project is distributed under GPLv2.
+
+- License text: [LICENSE](LICENSE)
+- Third-party notices: [NOTICE](NOTICE)
+- Corresponding source archive: [pinned upstream source](https://github.com/ezyZip/password-recovery/archive/690c5e5b184c8b19698e74c1fbe7e09cda7405d7.zip)
+- Build instructions: [build-jtr-wasm.sh](https://github.com/ezyZip/password-recovery/blob/690c5e5b184c8b19698e74c1fbe7e09cda7405d7/build-jtr-wasm.sh)

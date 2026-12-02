@@ -748,6 +748,7 @@ body[data-theme="light"] .modal__dialog {
 
 .app-footer {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 24px 4px 0;
   font-family: "JetBrains Mono", monospace;
