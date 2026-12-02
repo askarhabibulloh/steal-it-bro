@@ -372,6 +372,9 @@
               <button id="extractDownload" class="ghost-btn" type="button">
                 Download hashes.txt
               </button>
+              <button id="extractVastButton" class="ghost-btn" type="button">
+                Run on Vast.ai
+              </button>
             </div>
           </div>
         </section>
@@ -384,6 +387,162 @@
         <span aria-hidden="true">·</span>
         <span>Extraction powered by John the Ripper (WASM, GPLv2)</span>
       </footer>
+    </div>
+
+    <div
+      id="vastModal"
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="vastModalTitle"
+      hidden
+    >
+      <div class="modal__backdrop" data-modal-close></div>
+      <div class="modal__dialog">
+        <div class="modal__header">
+          <div class="metadata-sandwich">
+            <div class="meta-label">GPU Cracking</div>
+            <h2 id="vastModalTitle" class="section-title section-title--sm">
+              Run on Vast.ai
+            </h2>
+          </div>
+          <button
+            id="vastModalClose"
+            class="modal__close"
+            type="button"
+            aria-label="Close dialog"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="modal__body">
+          <ol class="modal__steps">
+            <li class="modal__step">
+              <h3 class="modal__step-title">1. Prerequisites</h3>
+              <p class="meta-body">
+                Create a virtualenv, install the CLI, and register an SSH key
+                stored in the current directory.
+              </p>
+              <div class="extract-command">
+                <div class="extract-command__header">
+                  <span class="extract-command__label">setup</span>
+                  <button
+                    class="copy-btn"
+                    type="button"
+                    data-copy-target="vastSetupCmd"
+                  >
+                    Copy
+                  </button>
+                </div>
+                <pre id="vastSetupCmd" class="extract-command__value"></pre>
+              </div>
+            </li>
+
+            <li class="modal__step">
+              <h3 class="modal__step-title">2. Blacklist bad machines</h3>
+              <p class="meta-body">
+                If a host misbehaves (network/TLS errors, slow pulls), add its
+                <strong>machine ID</strong> — the <em>Host</em> shown in the
+                Vast.ai console, not the instance ID — to
+                <code>blacklist.txt</code>. The script skips those machines
+                automatically.
+              </p>
+              <div class="extract-command">
+                <div class="extract-command__header">
+                  <span class="extract-command__label">blacklist.txt</span>
+                  <button
+                    class="copy-btn"
+                    type="button"
+                    data-copy-target="vastBlacklistSample"
+                  >
+                    Copy
+                  </button>
+                </div>
+                <pre
+                  id="vastBlacklistSample"
+                  class="extract-command__value"
+                ></pre>
+              </div>
+              <div class="field-actions">
+                <button
+                  id="vastDownloadBlacklist"
+                  class="ghost-btn"
+                  type="button"
+                >
+                  Download blacklist.txt
+                </button>
+              </div>
+            </li>
+
+            <li class="modal__step">
+              <h3 class="modal__step-title">3. Download the script</h3>
+              <p class="meta-body">
+                The script rents the cheapest matching GPU, runs hashcat,
+                uploads the result, and destroys the instance when done.
+              </p>
+              <div class="field-actions">
+                <button
+                  id="vastDownloadScript"
+                  class="primary-btn"
+                  type="button"
+                >
+                  Download crack-vast.sh
+                </button>
+              </div>
+            </li>
+
+            <li class="modal__step">
+              <h3 class="modal__step-title">4. Run it</h3>
+              <p class="meta-body">
+                This command is pre-filled with the selected hash, hashcat mode,
+                and attack. Add <code>--keep</code> to leave the instance
+                running.
+              </p>
+              <div class="extract-command">
+                <div class="extract-command__header">
+                  <span class="extract-command__label">command</span>
+                  <button
+                    class="copy-btn"
+                    type="button"
+                    data-copy-target="vastRunCommand"
+                  >
+                    Copy
+                  </button>
+                </div>
+                <pre id="vastRunCommand" class="extract-command__value"></pre>
+              </div>
+            </li>
+
+            <li class="modal__step">
+              <h3 class="modal__step-title">Notes</h3>
+              <ul class="modal__notes">
+                <li>
+                  <strong>Interruptible (spot)</strong> instances are cheaper
+                  but can be preempted at any time. Use <code>-t bid</code> plus
+                  <code>--bid_price</code> if you want them.
+                </li>
+                <li>
+                  Uploaded results go to a <strong>public, temporary</strong>
+                  service (Filebin → 0x0.st → transfer.sh). Don't use it for
+                  sensitive data.
+                </li>
+                <li>
+                  The instance is destroyed automatically on exit. If the script
+                  is killed hard, run
+                  <code>vastai destroy instance &lt;id&gt; -y</code>.
+                </li>
+              </ul>
+            </li>
+          </ol>
+        </div>
+
+        <div class="modal__footer">
+          <button id="vastModalDone" class="ghost-btn" type="button">
+            Close
+          </button>
+        </div>
+      </div>
     </div>
 
     <script src="script.js" defer></script>

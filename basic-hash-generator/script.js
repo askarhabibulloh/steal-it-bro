@@ -57,12 +57,25 @@
   const extractCmdMask = document.getElementById("extractCmdMask");
   const extractCmdWarn = document.getElementById("extractCmdWarn");
   const extractDownload = document.getElementById("extractDownload");
+  const extractVastButton = document.getElementById("extractVastButton");
+
+  const vastModal = document.getElementById("vastModal");
+  const vastModalClose = document.getElementById("vastModalClose");
+  const vastModalDone = document.getElementById("vastModalDone");
+  const vastSetupCmd = document.getElementById("vastSetupCmd");
+  const vastBlacklistSample = document.getElementById("vastBlacklistSample");
+  const vastRunCommand = document.getElementById("vastRunCommand");
+  const vastDownloadScript = document.getElementById("vastDownloadScript");
+  const vastDownloadBlacklist = document.getElementById(
+    "vastDownloadBlacklist",
+  );
 
   let textDebounceTimer = null;
   let copyResetTimers = new WeakMap();
   let extractWorker = null;
   let extractLines = [];
   let extractFileName = "";
+  let vastModalTrigger = null;
 
   function escapeHtml(value) {
     return String(value)
@@ -882,6 +895,98 @@
     anchor.click();
     URL.revokeObjectURL(url);
   });
+
+  // ---------- Run on Vast.ai ----------
+
+  const VAST_SETUP_CMD = [
+    "mkdir -p vastai && cd vastai",
+    "python3 -m venv venvVastai",
+    "source venvVastai/bin/activate",
+    "pip install --upgrade vastai",
+    "",
+    'vastai set api-key "$VAST_API_KEY"',
+    'ssh-keygen -t ed25519 -f "$PWD/kunci_vastai" -N ""',
+    'vastai create ssh-key "$(cat "$PWD/kunci_vastai.pub")"',
+  ].join("\n");
+
+  const VAST_BLACKLIST_SAMPLE = [
+    "# machine_id (Host in the Vast.ai console) to skip, one per line",
+    "# 159460",
+  ].join("\n");
+
+  function buildVastRunCommand() {
+    const raw = activeExtractHash();
+    if (!raw) return "./crack-vast.sh '<hash>' <mode> mask '<mask>'";
+    const hash = toHashcatHash(raw);
+    const mode = hashcatMode(hash);
+    const mask = buildMask();
+    const modeArg = mode === null ? "<mode>" : String(mode);
+    return (
+      "./crack-vast.sh " +
+      shellQuote(hash) +
+      " " +
+      modeArg +
+      " mask " +
+      shellQuote(mask)
+    );
+  }
+
+  function refreshVastModal() {
+    vastSetupCmd.textContent = VAST_SETUP_CMD;
+    vastBlacklistSample.textContent = VAST_BLACKLIST_SAMPLE;
+    vastRunCommand.textContent = buildVastRunCommand();
+  }
+
+  function openVastModal(trigger) {
+    vastModalTrigger = trigger || null;
+    refreshVastModal();
+    vastModal.hidden = false;
+    document.body.classList.add("modal-open");
+    vastModalClose.focus();
+  }
+
+  function closeVastModal() {
+    vastModal.hidden = true;
+    document.body.classList.remove("modal-open");
+    if (vastModalTrigger && typeof vastModalTrigger.focus === "function") {
+      vastModalTrigger.focus();
+    }
+    vastModalTrigger = null;
+  }
+
+  function downloadTextFile(name, text) {
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = name;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  extractVastButton.addEventListener("click", () =>
+    openVastModal(extractVastButton),
+  );
+  vastModalClose.addEventListener("click", closeVastModal);
+  vastModalDone.addEventListener("click", closeVastModal);
+  vastModal.addEventListener("click", (event) => {
+    if (event.target.hasAttribute("data-modal-close")) closeVastModal();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !vastModal.hidden) closeVastModal();
+  });
+
+  vastDownloadScript.addEventListener("click", () => {
+    const anchor = document.createElement("a");
+    anchor.href = "crack-vast.sh";
+    anchor.download = "crack-vast.sh";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  });
+  vastDownloadBlacklist.addEventListener("click", () =>
+    downloadTextFile("blacklist.txt", VAST_BLACKLIST_SAMPLE + "\n"),
+  );
 
   // ---------- Init ----------
 
