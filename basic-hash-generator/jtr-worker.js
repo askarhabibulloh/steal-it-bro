@@ -57,6 +57,34 @@ self.onmessage = async (e) => {
     return;
   }
 
+  const isPdf =
+    forcedTool === "pdf2john" ||
+    (!forcedTool && String(file.name).toLowerCase().endsWith(".pdf"));
+
+  if (isPdf) {
+    try {
+      importScripts(new URL("./pdf2john.js", self.location.href).href);
+      const buf = await file.arrayBuffer();
+      const line = self.extractPdfHash(buf, file.name);
+      self.postMessage({
+        type: "result",
+        lines: [line],
+        tool: "pdf2john",
+        bytes: file.size,
+        detail: "",
+      });
+    } catch (ex) {
+      const msg = ex && ex.message ? ex.message : String(ex);
+      self.postMessage({
+        type: "error",
+        code: "NO_HASH",
+        message: msg,
+        detail: ex && ex.stack ? ex.stack : msg,
+      });
+    }
+    return;
+  }
+
   try {
     importScripts(ASSET_BASE + "jtr.js");
   } catch (ex) {

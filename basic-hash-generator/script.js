@@ -597,7 +597,17 @@
       return m && m[1] === "0" ? 12500 : 23800;
     }
     if (h.startsWith("$dmg$")) return 19800;
-    if (h.startsWith("$pdf$")) return 10500;
+    if (h.startsWith("$pdf$")) {
+      const m = /^\$pdf\$(\d+)\*(\d+)\*/.exec(h);
+      if (m) {
+        const v = Number(m[1]);
+        const r = Number(m[2]);
+        if (v === 1 || r === 2) return 10400;
+        if (r === 5) return 10600;
+        if (r >= 6) return 10700;
+      }
+      return 10500;
+    }
     if (h.startsWith("$office$")) {
       const m = /^\$office\$\*(\d+)\*/i.exec(h);
       const ver = m ? m[1] : "";
